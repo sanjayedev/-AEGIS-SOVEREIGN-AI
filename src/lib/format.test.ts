@@ -4,7 +4,7 @@ import { displayTitle, formatBytes, parseAnswer, parseFinding, routeForPrompt } 
 describe('format utilities', () => {
   it('formats compact file sizes', () => {
     expect(formatBytes(1103)).toBe('1.1 KB');
-    expect(formatBytes(0)).toBe('local');
+    expect(formatBytes(0)).toBe('0 B');
   });
 
   it('normalizes uploaded titles without damaging mixed-case ids', () => {

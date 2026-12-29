@@ -78,9 +78,9 @@ export function AuthGate({ onAuthenticated }: { onAuthenticated: (user: AuthUser
           <div className="auth-demo">
             <button className="auth-submit" type="button" onClick={() => onAuthenticated(DEMO_USER)}>
               <MonitorPlay size={17} />
-              Open the sample workbench
+              Launch interactive browser sandbox
             </button>
-            <p>Sample evidence only. Nothing you type here is stored or sent anywhere.</p>
+            <p>Includes 3 real-domain sample docs (Engineering, SecOps, Legal), live BM25 search, DLP masking &amp; SHA-256 audit verification — zero network calls.</p>
           </div>
         )}
         {setupRequired !== null && (

@@ -9,7 +9,7 @@ export function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function Tag({ children, tone }: { children: ReactNode; tone: 'green' | 'red' | 'neutral' }) {
+export function Tag({ children, tone }: { children: ReactNode; tone: 'green' | 'red' | 'amber' | 'neutral' }) {
   return <span className={`tag ${tone}`}>{children}</span>;
 }
 

@@ -1,0 +1,15 @@
+VENDOR DATA PROCESSING ADDENDUM — HELIOS ANALYTICS
+Classification: Confidential — Legal & Procurement
+Reviewer Contact: legal-review@meridian-ops.example | +1 650-555-0148
+
+1. EXECUTIVE SUMMARY
+Legal review of the Helios Analytics DPA identified two non-compliant cross-border clauses and one retention gap prior to contract execution.
+
+2. COMPLIANCE FINDINGS
+LEG-01 HIGH: Sub-processor transfer annex permits unspecified third-country storage without Standard Contractual Clauses. Owner: Legal Counsel. Due: before signature.
+LEG-02 HIGH: Data deletion SLA after contract termination is listed as 180 days, exceeding our 30-day policy cap. Owner: Vendor Management. Due: before signature.
+LEG-03 MEDIUM: Breach notification window is 72 hours from vendor discovery rather than 24 hours for critical incidents. Owner: Privacy Officer. Due: within 5 days.
+LEG-04 LOW: Contact phone number in Annex B still references an outdated desk line (650-555-0102). Owner: Procurement. Due: before renewal.
+
+3. RECOMMENDATION
+Hold contract signature until LEG-01 and LEG-02 are redlined and approved by Privacy and Legal.
