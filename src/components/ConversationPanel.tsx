@@ -1,8 +1,9 @@
-import { Activity, AlertTriangle, ArrowUp, Copy, FileText } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowUp, Copy, FileText, ShieldCheck, ShieldOff } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useEffect, useRef } from 'react';
 import { SUGGESTED_QUESTIONS } from '../lib/constants';
-import type { ChatMessage, HealthStatus, ModelOption, VaultDocument } from '../types';
+import { userInitials } from '../lib/format';
+import type { AuthUser, ChatMessage, Citation, HealthStatus, ModelOption, VaultDocument } from '../types';
 import { AnswerRenderer } from './AnswerRenderer';
 
 export function ConversationPanel({
@@ -10,24 +11,32 @@ export function ConversationPanel({
   health,
   messages,
   prompt,
-  selectedModel,
+  redactPii,
   selectedDocuments,
+  selectedModel,
+  user,
   onCopy,
+  onInspectCitation,
   onPromptChange,
   onSubmit,
+  onToggleRedactPii,
 }: {
   busy: boolean;
   health: HealthStatus | null;
   messages: ChatMessage[];
   prompt: string;
-  selectedModel: ModelOption;
+  redactPii: boolean;
   selectedDocuments: VaultDocument[];
+  selectedModel: ModelOption;
+  user: AuthUser;
   onCopy: (message: string) => void;
+  onInspectCitation: (citation: Citation) => void;
   onPromptChange: (value: string) => void;
   onSubmit: (question?: string) => Promise<void>;
+  onToggleRedactPii: () => void;
 }) {
   const messagesRef = useRef<HTMLDivElement | null>(null);
-  const activeDocument = selectedDocuments[0];
+  const initials = userInitials(user.name);
 
   useEffect(() => {
     messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight, behavior: 'smooth' });
@@ -43,23 +52,29 @@ export function ConversationPanel({
       <div className="conversation-head">
         <div className="agent-identity">
           <div className="agent-orb">
-            <Activity size={18} />
+            <Activity size={17} />
           </div>
           <div>
             <span className="section-label">ACTIVE AGENT</span>
-            <h2>Industrial analyst</h2>
+            <h2>Evidence analyst</h2>
           </div>
         </div>
         <div className="model-chip">
           <span>MODEL</span>
-          <strong>{selectedModel.title} {health?.ollama ? 'live' : 'fallback'}</strong>
+          <strong>{selectedModel.title} · {health?.ollama ? 'live' : 'bm25'}</strong>
         </div>
       </div>
 
       <div ref={messagesRef} className="messages" aria-live="polite">
-        <SystemIntro activeDocument={activeDocument} onSubmit={onSubmit} />
+        <SystemIntro count={selectedDocuments.length} onSubmit={onSubmit} />
         {messages.map((message) => (
-          <MessageBubble key={message.id} message={message} onCopy={onCopy} />
+          <MessageBubble
+            key={message.id}
+            initials={initials}
+            message={message}
+            onCopy={onCopy}
+            onInspectCitation={onInspectCitation}
+          />
         ))}
       </div>
 
@@ -67,21 +82,33 @@ export function ConversationPanel({
         <textarea
           aria-label="Ask the agent"
           disabled={busy}
-          placeholder="Ask about your confidential documents..."
-          rows={1}
+          placeholder="Ask about your confidential documents... (Enter to send, Shift+Enter for newline)"
+          rows={2}
           value={prompt}
           onChange={(event) => onPromptChange(event.target.value)}
           onKeyDown={(event) => {
-            if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+            if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();
               void onSubmit();
             }
           }}
         />
         <div className="composer-footer">
-          <span><b>{selectedDocuments.length}</b> active local source{selectedDocuments.length === 1 ? '' : 's'}</span>
-          <button type="submit" aria-label="Send question" disabled={busy || !prompt.trim()}>
-            <ArrowUp size={18} />
+          <div className="composer-meta">
+            <span><b>{selectedDocuments.length}</b> active source{selectedDocuments.length === 1 ? '' : 's'}</span>
+            <button
+              aria-pressed={redactPii}
+              className={`dlp-toggle ${redactPii ? 'on' : 'off'}`}
+              title="Automatically mask emails, IPs, phones, SSNs, and API keys before inference"
+              type="button"
+              onClick={onToggleRedactPii}
+            >
+              {redactPii ? <ShieldCheck size={13} /> : <ShieldOff size={13} />}
+              {redactPii ? 'DLP masking ON' : 'DLP masking OFF'}
+            </button>
+          </div>
+          <button className="send-btn" type="submit" aria-label="Send question" disabled={busy || !prompt.trim()}>
+            <ArrowUp size={17} />
           </button>
         </div>
       </form>
@@ -90,10 +117,10 @@ export function ConversationPanel({
 }
 
 function SystemIntro({
-  activeDocument,
+  count,
   onSubmit,
 }: {
-  activeDocument?: VaultDocument;
+  count: number;
   onSubmit: (question?: string) => Promise<void>;
 }) {
   return (
@@ -101,9 +128,9 @@ function SystemIntro({
       <div className="message-icon">A</div>
       <div className="message-body">
         <p>
-          {activeDocument
-            ? <>I have securely indexed <strong>{activeDocument.title}</strong>. What should I investigate?</>
-            : 'Upload a document to build the local evidence vault.'}
+          {count > 0
+            ? <><strong>{count}</strong> local document{count === 1 ? '' : 's'} indexed inside your sovereignty boundary. Click any citation pill after a response to inspect the exact verbatim passage and BM25 score.</>
+            : 'Upload a PDF, TXT, MD, or CSV document to build your local evidence vault.'}
         </p>
         <div className="suggestions">
           {SUGGESTED_QUESTIONS.map((suggestion) => (
@@ -117,11 +144,21 @@ function SystemIntro({
   );
 }
 
-function MessageBubble({ message, onCopy }: { message: ChatMessage; onCopy: (message: string) => void }) {
+function MessageBubble({
+  initials,
+  message,
+  onCopy,
+  onInspectCitation,
+}: {
+  initials: string;
+  message: ChatMessage;
+  onCopy: (message: string) => void;
+  onInspectCitation: (citation: Citation) => void;
+}) {
   const copyAnswer = async () => {
     try {
       await navigator.clipboard.writeText(message.content);
-      onCopy('Answer copied');
+      onCopy('Answer copied to clipboard');
     } catch {
       onCopy('Copy unavailable in this browser');
     }
@@ -129,7 +166,7 @@ function MessageBubble({ message, onCopy }: { message: ChatMessage; onCopy: (mes
 
   return (
     <div className={`message ${message.role === 'user' ? 'user-message' : 'system-message'}`}>
-      <div className="message-icon">{message.role === 'user' ? 'SK' : 'A'}</div>
+      <div className="message-icon">{message.role === 'user' ? initials : 'A'}</div>
       <div className="message-body">
         {message.role === 'user' ? (
           <p>{message.content}</p>
@@ -138,16 +175,43 @@ function MessageBubble({ message, onCopy }: { message: ChatMessage; onCopy: (mes
             {message.isPending ? (
               <p className="pending-text">{message.content}</p>
             ) : (
-              <AnswerRenderer text={message.content} />
+              <>
+                {!message.isError && (message.groundingScore !== undefined || (message.redacted?.total ?? 0) > 0) && (
+                  <div className="receipt-bar">
+                    {message.groundingScore !== undefined && (
+                      <span className={`receipt-pill ${message.groundingScore >= 60 ? 'ok' : 'warn'}`}>
+                        Grounding {message.groundingScore}%
+                      </span>
+                    )}
+                    {message.redacted?.enabled && (
+                      <span className="receipt-pill">
+                        <ShieldCheck size={11} />
+                        {message.redacted.total} masked
+                      </span>
+                    )}
+                    {message.elapsedMs !== undefined && (
+                      <span className="receipt-pill muted">{message.elapsedMs} ms · 0 B egress</span>
+                    )}
+                  </div>
+                )}
+                <AnswerRenderer text={message.content} />
+              </>
             )}
             {!message.isPending && !message.isError && (
               <div className="answer-actions">
                 <div className="citations">
-                  {message.citations?.length ? message.citations.map((citation) => (
-                    <span className="citation" key={`${citation.document}-${citation.location}`}>
-                      <FileText size={13} />
-                      {citation.document} - {citation.location}
-                    </span>
+                  {message.citations?.length ? message.citations.map((citation, idx) => (
+                    <button
+                      className="citation"
+                      key={`${citation.document}-${citation.location}-${idx}`}
+                      title="Inspect verbatim source passage"
+                      type="button"
+                      onClick={() => onInspectCitation(citation)}
+                    >
+                      <FileText size={12} />
+                      <span>{citation.document} · {citation.location}</span>
+                      {citation.score !== undefined && <em>{citation.score.toFixed(1)}</em>}
+                    </button>
                   )) : (
                     <span className="no-evidence">
                       <AlertTriangle size={13} />
@@ -156,7 +220,7 @@ function MessageBubble({ message, onCopy }: { message: ChatMessage; onCopy: (mes
                   )}
                 </div>
                 <button className="copy-answer" type="button" onClick={copyAnswer}>
-                  <Copy size={14} />
+                  <Copy size={13} />
                   Copy
                 </button>
               </div>

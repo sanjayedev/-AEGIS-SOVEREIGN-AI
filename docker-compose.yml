@@ -1,0 +1,23 @@
+services:
+  aegis:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - aegis_vault:/app/runtime_data
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    restart: unless-stopped
+
+volumes:
+  aegis_vault:
+  ollama_models:

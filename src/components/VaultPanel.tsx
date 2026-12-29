@@ -1,9 +1,9 @@
-import { Check, FileText, Plus, Search, Upload } from 'lucide-react';
+import { Check, Eye, FileText, Plus, Search, ShieldAlert, Upload } from 'lucide-react';
 import type { ChangeEvent, DragEvent } from 'react';
 import { useMemo } from 'react';
 import { ACCEPTED_UPLOADS } from '../lib/constants';
 import { fileType, formatBytes } from '../lib/format';
-import type { VaultDocument } from '../types';
+import type { HealthStatus, VaultDocument } from '../types';
 import { Metric } from './Primitives';
 
 export function VaultPanel({
@@ -12,11 +12,15 @@ export function VaultPanel({
   documentSearch,
   documents,
   dragActive,
+  health,
   selectedDocuments,
   selectedIds,
+  sensitiveTotal,
   uploading,
   onDocumentSearch,
   onDragActive,
+  onInspectDocument,
+  onSelectAllDocuments,
   onSelectDocument,
   onUpload,
 }: {
@@ -25,22 +29,24 @@ export function VaultPanel({
   documentSearch: string;
   documents: VaultDocument[];
   dragActive: boolean;
+  health: HealthStatus | null;
   selectedDocuments: VaultDocument[];
   selectedIds: Set<string>;
+  sensitiveTotal: number;
   uploading: boolean;
   onDocumentSearch: (value: string) => void;
   onDragActive: (active: boolean) => void;
+  onInspectDocument: (documentId: string) => void;
+  onSelectAllDocuments: () => void;
   onSelectDocument: (documentId: string, additive: boolean) => void;
   onUpload: (file?: File) => Promise<void>;
 }) {
   const visibleDocuments = useMemo(() => {
     const query = documentSearch.trim().toLowerCase();
     if (!query) return documents;
-
-    return documents.filter((document) => {
-      const searchTarget = `${document.title} ${document.filename}`.toLowerCase();
-      return searchTarget.includes(query);
-    });
+    return documents.filter((document) => (
+      `${document.title} ${document.filename}`.toLowerCase().includes(query)
+    ));
   }, [documentSearch, documents]);
 
   const handleDrop = (event: DragEvent<HTMLLabelElement>) => {
@@ -79,16 +85,15 @@ export function VaultPanel({
       >
         <input type="file" accept={ACCEPTED_UPLOADS} onChange={handleInput} />
         <span className="upload-icon">
-          <Upload size={19} />
+          <Upload size={17} />
         </span>
-        <strong>{uploading ? 'Encrypting and indexing...' : 'Drop confidential files here'}</strong>
-        <small>PDF, TXT, MD or CSV up to 20 MB - processed locally</small>
-        <span className="browse">Browse files</span>
+        <strong>{uploading ? 'Encrypting & indexing...' : 'Drop confidential files'}</strong>
+        <small>PDF, TXT, MD or CSV · max 20 MB</small>
       </label>
 
       <div className="vault-tools">
         <label className="search-field">
-          <Search size={15} />
+          <Search size={14} />
           <input
             aria-label="Filter documents"
             placeholder="Filter vault..."
@@ -97,7 +102,11 @@ export function VaultPanel({
             onChange={(event) => onDocumentSearch(event.target.value)}
           />
         </label>
-        <span>{selectedDocuments.length ? `${selectedDocuments.length} source${selectedDocuments.length === 1 ? '' : 's'} active` : 'No source selected'}</span>
+        {documents.length > 1 && (
+          <button className="tiny-link" type="button" onClick={onSelectAllDocuments}>
+            All ({selectedDocuments.length}/{documents.length})
+          </button>
+        )}
       </div>
 
       <div className="doc-list">
@@ -106,6 +115,7 @@ export function VaultPanel({
             key={document.id}
             document={document}
             selected={selectedIds.has(document.id)}
+            onInspect={() => onInspectDocument(document.id)}
             onSelect={(additive) => onSelectDocument(document.id, additive)}
           />
         )) : (
@@ -114,9 +124,9 @@ export function VaultPanel({
       </div>
 
       <div className="vault-stats">
-        <Metric label="LOCAL INDEX" value={`${chunkTotal} ${chunkTotal === 1 ? 'chunk' : 'chunks'}`} />
-        <Metric label="ENCRYPTION" value="AES-256" />
-        <Metric label="AUDIT EVENTS" value={`${auditCount} logged`} />
+        <Metric label="INDEX" value={`${chunkTotal} chunks`} />
+        <Metric label="CIPHER" value={(health?.encryption_cipher ?? 'Local').replace('-SHA256-', ' ')} />
+        <Metric label="PII / AUDIT" value={`${sensitiveTotal} / ${auditCount}`} />
       </div>
     </section>
   );
@@ -125,29 +135,50 @@ export function VaultPanel({
 function DocumentCard({
   document,
   selected,
+  onInspect,
   onSelect,
 }: {
   document: VaultDocument;
   selected: boolean;
+  onInspect: () => void;
   onSelect: (additive: boolean) => void;
 }) {
   return (
-    <button
-      aria-pressed={selected}
-      className={`document ${selected ? 'selected' : ''}`}
-      type="button"
-      onClick={(event) => onSelect(event.ctrlKey || event.metaKey)}
-    >
-      <span className="file-icon">{fileType(document)}</span>
-      <span className="file-copy">
-        <strong>{document.title || document.filename}</strong>
-        <small>{fileType(document)} - {formatBytes(document.size_bytes)} - {document.chunks || 1} chunks</small>
-        <span className="indexed">
-          {selected ? <Check size={13} /> : <FileText size={13} />}
-          {document.volatile ? 'Staged for session' : 'Indexed locally'}
+    <div className={`document ${selected ? 'selected' : ''}`}>
+      <button
+        aria-pressed={selected}
+        className="document-main"
+        type="button"
+        onClick={(event) => onSelect(event.ctrlKey || event.metaKey || event.shiftKey)}
+      >
+        <span className="file-icon">{fileType(document)}</span>
+        <span className="file-copy">
+          <strong>{document.title || document.filename}</strong>
+          <small>{fileType(document)} · {formatBytes(document.size_bytes)} · {document.chunks || 1} chunks</small>
+          <span className="doc-badges">
+            <span className="indexed">
+              {selected ? <Check size={11} /> : <FileText size={11} />}
+              {document.volatile ? 'Session' : 'Encrypted'}
+            </span>
+            {(document.sensitive_count ?? 0) > 0 && (
+              <span className="dlp-mini">
+                <ShieldAlert size={11} />
+                {document.sensitive_count} PII
+              </span>
+            )}
+          </span>
         </span>
-      </span>
-      <span className="document-state">{selected ? <Check size={16} /> : <Plus size={16} />}</span>
-    </button>
+        <span className="document-state">{selected ? <Check size={14} /> : <Plus size={14} />}</span>
+      </button>
+      <button
+        aria-label={`Inspect ${document.title}`}
+        className="doc-preview-btn"
+        title="Inspect raw / redacted content"
+        type="button"
+        onClick={onInspect}
+      >
+        <Eye size={13} />
+      </button>
+    </div>
   );
 }

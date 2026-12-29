@@ -21,4 +21,5 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - run: python -m py_compile run_demo.py backend/main.py
+      - run: python -m py_compile run_demo.py backend/__init__.py backend/security.py backend/intelligence.py backend/core.py backend/main.py
+      - run: python -m unittest discover -s tests -v

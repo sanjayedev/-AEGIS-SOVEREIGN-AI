@@ -1,5 +1,6 @@
-import type { ChatResponse, EngineMode } from '../types';
-import { DEFAULT_MODEL_ID, modelById } from './constants';
+import type { AuditEvent, ChatResponse } from '../types';
+import { DEFAULT_MODEL_ID, DEMO_CORPUS } from './constants';
+import { runBrowserBm25Chat } from './demoEngine';
 
 export type FindingSeverity = 'high' | 'medium' | 'low';
 
@@ -17,8 +18,8 @@ export interface AnswerBlock {
   findings?: Finding[];
 }
 
-/** Matches the review convention the documents use: "F-01 HIGH: ...". */
-const FINDING_PATTERN = /^(F-\d+)\s+(CRITICAL|HIGH|MEDIUM|LOW)\s*[:.]\s*(.+)$/i;
+/** Matches structured review findings across engineering, security & legal docs. */
+const FINDING_PATTERN = /^((?:F|SEC|INC|RISK|LEG)-\d+)\s+(CRITICAL|HIGH|MEDIUM|LOW)\s*[:.]\s*(.+)$/i;
 
 export function parseFinding(line: string): Finding | null {
   const match = FINDING_PATTERN.exec(line.trim());
@@ -28,14 +29,14 @@ export function parseFinding(line: string): Finding | null {
   const severity = (rawSeverity ?? '').toLowerCase();
 
   return {
-    id: id ?? '',
+    id: (id ?? '').toUpperCase(),
     severity: severity === 'medium' ? 'medium' : severity === 'low' ? 'low' : 'high',
     text: text ?? '',
   };
 }
 
 export function formatBytes(bytes = 0): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return 'local';
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];
   let value = bytes;
   let unit = 0;
@@ -74,14 +75,26 @@ export function displayTitle(value = ''): string {
     : normalized;
 }
 
+export function userInitials(name = 'Operator'): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'OP';
+  return parts.map((p) => p[0] ?? '').join('').slice(0, 2).toUpperCase();
+}
+
+export function shortHash(hash = ''): string {
+  if (!hash) return '—';
+  if (hash === 'GENESIS') return 'GENESIS';
+  return hash.length > 14 ? `${hash.slice(0, 8)}…${hash.slice(-4)}` : hash;
+}
+
 export function fileType(document: { type?: string; filename?: string }): string {
   return (document.type || document.filename?.split('.').pop() || 'TXT').toUpperCase();
 }
 
 export function routeForPrompt(prompt: string): string {
-  if (/drawing|diagram|image|scan|p&id/i.test(prompt)) return 'Visual inspection';
-  if (/code|script|function|bug/i.test(prompt)) return 'Code analysis';
-  if (/approval|draft|memo|note/i.test(prompt)) return 'Controlled drafting';
+  if (/drawing|diagram|image|scan|p&id|chart/i.test(prompt)) return 'Visual inspection';
+  if (/code|script|function|bug|sql|regex/i.test(prompt)) return 'Code analysis';
+  if (/approval|draft|memo|note|email|policy/i.test(prompt)) return 'Controlled drafting';
   return 'Document risk analysis';
 }
 
@@ -91,16 +104,12 @@ export function parseAnswer(value = ''): AnswerBlock[] {
 
   const flushList = () => {
     if (!listItems.length) return;
-
-    // A list of review findings carries severity, so it is rendered as a
-    // severity-encoded block rather than as plain bullets.
     const findings = listItems.map(parseFinding);
     if (findings.every((finding): finding is Finding => finding !== null)) {
       blocks.push({ id: `findings-${blocks.length}`, kind: 'findings', findings });
     } else {
       blocks.push({ id: `list-${blocks.length}`, kind: 'list', items: listItems });
     }
-
     listItems = [];
   };
 
@@ -132,61 +141,29 @@ export function parseAnswer(value = ''): AnswerBlock[] {
 
 export function csvCell(value: unknown): string {
   const text = String(value ?? '');
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+export function auditEventsToCsv(events: AuditEvent[]): string {
+  const header = ['id', 'timestamp', 'actor', 'action', 'resource', 'result', 'prev_hash', 'hash'];
+  const rows = events.map((event) => {
+    const actor = event.action === 'DOCUMENT_INDEXED' || event.action === 'DOCUMENT_DELETED'
+      ? 'Vault service'
+      : 'Secure Operator';
+    return [
+      event.id ?? '',
+      event.timestamp,
+      actor,
+      formatAction(event.action),
+      event.resource,
+      event.result,
+      event.prev_hash ?? '',
+      event.hash ?? '',
+    ].map(csvCell).join(',');
+  });
+  return [header.join(','), ...rows].join('\n');
 }
 
 export function demoAnswer(prompt: string, modelId = DEFAULT_MODEL_ID): ChatResponse {
-  const lowered = prompt.toLowerCase();
-  const model = modelById(modelId);
-  const route = model.id === DEFAULT_MODEL_ID ? routeForPrompt(prompt) : model.route;
-  const citations = [
-    { document: 'P-4107 Safety Review', location: 'section 2' },
-    { document: 'P-4107 Safety Review', location: 'section 3' },
-  ];
-  const base = {
-    model: model.id,
-    elapsed_ms: 790,
-    mode: 'browser-demo' as EngineMode,
-    egress_bytes: 0,
-    citations,
-  };
-
-  if (/action|unresolved|owner|todo|open/.test(lowered)) {
-    return {
-      ...base,
-      route,
-      answer:
-        '### Unresolved action items\n' +
-        '- F-01 HIGH: Complete witnessed ESD-4107 interlock testing. Owner: Instrumentation. Due: before commissioning.\n' +
-        '- F-02 HIGH: Renew PSV-4107B certification. Owner: Inspection. Due: before commissioning.\n' +
-        '- F-03 MEDIUM: Correct suspected coupling misalignment and repeat vibration baseline. Owner: Rotating Equipment. Due: within 48 hours.\n\n' +
-        '**Next checkpoint:** Process Safety should verify F-01 and F-02 before startup is reconsidered.',
-    };
-  }
-
-  if (/approval|draft|memo|note/.test(lowered)) {
-    return {
-      ...base,
-      route,
-      answer:
-        '### Draft approval note\n' +
-        'Startup approval for P-4107 should remain conditional because two high-priority safeguards are still open.\n' +
-        '- Require witnessed closure of ESD-4107 interlock testing.\n' +
-        '- Require renewed PSV-4107B certification.\n' +
-        '- Permit vibration closure after alignment correction and repeat baseline testing.\n\n' +
-        '**Decision:** Hold startup until Process Safety signs F-01 and F-02.',
-    };
-  }
-
-  return {
-    ...base,
-    route,
-    answer:
-      '### Critical findings\n' +
-      'The review identifies **three high-priority or time-bound risks** requiring action before commissioning.\n' +
-      '- F-01 HIGH: Emergency shutdown interlock ESD-4107 testing is incomplete. Owner: Instrumentation. Due: before commissioning.\n' +
-      '- F-02 HIGH: Pressure relief valve PSV-4107B certification is overdue. Owner: Inspection. Due: before commissioning.\n' +
-      '- F-03 MEDIUM: Elevated drive-end vibration may indicate coupling misalignment. Owner: Rotating Equipment. Due: within 48 hours.\n\n' +
-      '**Recommended action:** Hold startup authorization until Process Safety verifies the two high-priority safeguards.',
-  };
+  return runBrowserBm25Chat(prompt, DEMO_CORPUS, modelId, true, 'DEMO');
 }

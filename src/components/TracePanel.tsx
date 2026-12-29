@@ -1,5 +1,5 @@
 import { Activity, Check, Cpu } from 'lucide-react';
-import { formatBytes } from '../lib/format';
+import { formatBytes, shortHash } from '../lib/format';
 import type { HealthStatus, TraceStep } from '../types';
 import { Metric } from './Primitives';
 
@@ -21,7 +21,7 @@ export function TracePanel({
       <div className="panel-heading">
         <div>
           <span className="section-label">LIVE TRACE</span>
-          <h2>Agent activity</h2>
+          <h2>Pipeline telemetry</h2>
         </div>
         <span className={`trace-status ${running ? 'running' : ''}`}>
           <Activity size={13} />
@@ -40,17 +40,18 @@ export function TracePanel({
       </div>
       <div className="trace-metrics">
         <Metric label="LAST ROUTE" value={lastRoute} />
-        <Metric label="ENGINE" value={health?.ollama ? 'Ollama' : 'Presentation'} />
+        <Metric label="ENGINE" value={health?.ollama ? 'Ollama' : health?.mode === 'browser-demo' ? 'Browser BM25' : 'Local BM25'} />
         <Metric label="EGRESS" value={formatBytes(egressBytes)} />
+        <Metric label="CHAIN HEAD" value={shortHash(health?.chain_head)} />
       </div>
       <div className="boundary-card">
         <div className="boundary-visual">
           <span>DEVICE</span>
-          <Cpu size={18} />
+          <Cpu size={16} />
           <span>VAULT</span>
         </div>
         <strong>Sovereignty boundary intact</strong>
-        <p>0 bytes transmitted externally</p>
+        <p>{health?.encryption_cipher ?? 'Local'} · 0 bytes external</p>
       </div>
     </aside>
   );
@@ -60,7 +61,7 @@ function TraceStepRow({ index, isLast, step }: { index: number; isLast: boolean;
   return (
     <>
       <div className={`trace-step ${step.status}`}>
-        <span>{step.status === 'complete' ? <Check size={14} /> : index + 1}</span>
+        <span>{step.status === 'complete' ? <Check size={12} /> : index + 1}</span>
         <div>
           <small>{step.label.toUpperCase()}</small>
           <strong>{step.title}</strong>

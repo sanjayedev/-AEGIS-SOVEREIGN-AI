@@ -7,3 +7,6 @@ runtime_data/
 node_modules/
 .vite/
 coverage/
+.env
+.env.local
+.env.*.local

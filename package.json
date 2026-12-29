@@ -1,7 +1,7 @@
 {
-  "name": "aegis-sih-prototype",
-  "version": "1.0.0",
-  "description": "Sovereign AI workbench for local document analysis.",
+  "name": "aegis-sovereign-ai",
+  "version": "2.0.0",
+  "description": "Zero-egress, tamper-evident sovereign AI workbench for confidential document review.",
   "private": true,
   "type": "module",
   "scripts": {
